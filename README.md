@@ -25,7 +25,7 @@ Built against [ch55xduino](https://github.com/DeqingSun/ch55xduino), an
 Arduino-compatible (plain C, not C++) core for CH55x chips, compiled with
 [arduino-cli](https://arduino.github.io/arduino-cli/) and SDCC.
 
-- `firmware/osu_macropad_v1/` — minimal version: no LEDs, just the two
+- `firmware/osu_macropad/` — minimal version: no LEDs, just the two
   switches sending held keypresses (`z` for switch 1, `x` for switch 2).
 - `tools/pin_discovery/` — a small diagnostic sketch used once to figure
   out which GPIO pin each switch is wired to. Flash it, open any text
@@ -41,16 +41,16 @@ arduino-cli core install CH55xDuino:mcs51 \
   --additional-urls https://raw.githubusercontent.com/DeqingSun/ch55xduino/ch55xduino/package_ch55xduino_mcs51_index.json
 
 arduino-cli compile --fqbn "CH55xDuino:mcs51:ch552:usb_settings=user148" \
-  firmware/osu_macropad_v1 --output-dir firmware/osu_macropad_v1/build
+  firmware/osu_macropad --output-dir firmware/osu_macropad/build
 ```
 
-This produces `osu_macropad_v1.ino.hex`. Convert it to a raw binary
+This produces `osu_macropad.ino.hex`. Convert it to a raw binary
 (needed by `chprog`, see below) with Python's `intelhex` package:
 
 ```python
 from intelhex import IntelHex
-ih = IntelHex("firmware/osu_macropad_v1/build/osu_macropad_v1.ino.hex")
-ih.tobinfile("firmware/osu_macropad_v1/build/osu_macropad_v1.bin")
+ih = IntelHex("firmware/osu_macropad/build/osu_macropad.ino.hex")
+ih.tobinfile("firmware/osu_macropad/build/osu_macropad.bin")
 ```
 
 ### Flashing
@@ -67,7 +67,7 @@ version 2.50):
 
 ```sh
 pip install chprog
-chprog firmware/osu_macropad_v1/build/osu_macropad_v1.bin
+chprog firmware/osu_macropad/build/osu_macropad.bin
 ```
 
 ## Notes on the original stock firmware
