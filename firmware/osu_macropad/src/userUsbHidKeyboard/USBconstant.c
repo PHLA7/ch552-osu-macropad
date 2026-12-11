@@ -38,8 +38,7 @@ __code USB_Descriptor_Configuration_t ConfigurationDescriptor = {
                .ConfigurationNumber = 1,
                .ConfigurationStrIndex = NO_DESCRIPTOR,
 
-               .ConfigAttributes =
-                   (USB_CONFIG_ATTR_RESERVED | USB_CONFIG_ATTR_REMOTEWAKEUP),
+               .ConfigAttributes = (USB_CONFIG_ATTR_RESERVED),
 
                .MaxPowerConsumption = USB_CONFIG_POWER_MA(200)},
 
@@ -75,7 +74,7 @@ __code USB_Descriptor_Configuration_t ConfigurationDescriptor = {
                                  (EP_TYPE_INTERRUPT | ENDPOINT_ATTR_NO_SYNC |
                                   ENDPOINT_USAGE_DATA),
                              .EndpointSize = KEYBOARD_EPSIZE,
-                             .PollingIntervalMS = 10},
+                             .PollingIntervalMS = 1},
 
     /*.HID_ReportOUTEndpoint = {.Header = {.Size =
                                              sizeof(USB_Descriptor_Endpoint_t),
