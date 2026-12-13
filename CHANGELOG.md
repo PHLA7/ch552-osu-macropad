@@ -1,0 +1,40 @@
+# Changelog
+
+Versions follow [semantic versioning](https://semver.org/). Each GitHub
+release takes its notes from the matching section below.
+
+## v1.1.0
+
+- RGB build: new colours (orange, pink, purple), split gradients
+  (red→blue, green→violet, orange→yellow) and two rainbow animations.
+- RGB build: new effect page in the menu: steady, breathing, or flash on
+  keypress (each LED flashes with its own switch), with a live preview.
+- RGB build: 5 clearly different brightness levels instead of 16.
+  Saved settings from v1.0.0 are reset to the defaults once.
+- Plain build (no LEDs): unchanged.
+- Releases now ship as a zip with both firmware images and a
+  wait-and-flash script for Windows, macOS and Linux (bundling
+  [wchisp](https://github.com/ch32-rs/wchisp)). Windows and macOS are
+  untested so far: reports welcome.
+- New [INSTALLATION.md](INSTALLATION.md) guide.
+- Hardware tools merged into `tools/switch_finder` (switch pins) and
+  `tools/led_finder` (LED pins and polarity).
+- Host simulation tests in `tests/hostsim`, run by CI on every push.
+
+## v1.0.0
+
+- Optional RGB LED menu (build with `ENABLE_RGB_LEDS`): pick a colour and
+  brightness with the two switches, saved to the chip's DataFlash.
+- LEDs are time-multiplexed so each LED can mix colours even though its
+  red, green and blue share one resistor.
+
+## v0.1.1
+
+- Lower input latency: 1 ms USB polling (was 10 ms), per-switch
+  non-blocking debounce, remote wakeup removed so the first keypress
+  after the PC sleeps isn't swallowed.
+
+## v0.1.0
+
+- First working firmware: switch 1 sends `z`, switch 2 sends `x`, as
+  held keys.

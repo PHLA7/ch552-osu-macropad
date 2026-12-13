@@ -1,22 +1,42 @@
 # ch552-osu-macropad
 
-Custom open-source replacement firmware for a cheap, unbranded 2-key USB
-macropad built around a WCH CH552G microcontroller, written to avoid
-relying on the original (unknown-provenance, possibly unsafe) stock
-firmware.
+> [!NOTE]
+> **AI disclosure:** this firmware, its tools and documentation were
+> written with substantial help from an AI coding assistant. The
+> maintainer directed the work, reviewed it, and tested
+> every release on real hardware. It is a hobby project provided as-is,
+> without warranty (see [LICENSE](LICENSE)). Read the code and flash at
+> your own risk.
 
-Primary use case: a dedicated 2-key input device for rhythm games such as
-[osu!](https://osu.ppy.sh/), where simple, predictable, low-latency
-keyboard-HID behavior matters more than extra features.
+Open-source replacement firmware for a cheap, unbranded 2-key USB
+macropad built around a WCH CH552G microcontroller, written from scratch
+to avoid relying on the original (unknown-provenance, possibly unsafe)
+stock firmware.
+
+Made for rhythm games such as [osu!](https://osu.ppy.sh/), where simple,
+predictable, low-latency keyboard input matters more than extra
+features: switch 1 holds `z`, switch 2 holds `x`, with 1 ms USB polling.
+An optional build adds an RGB LED menu (colours, gradients, rainbows,
+breathing and flash-on-keypress).
+
+## Install
+
+**→ Follow [INSTALLATION.md](INSTALLATION.md)** (video walkthrough
+included). In short: download the zip from the
+[latest release](https://github.com/PHLA7/ch552-osu-macropad/releases/latest),
+put the pad into programming mode with a resistor, and run the included
+flasher for Windows, macOS or Linux. No programmer or compiler needed.
+
+Changes between versions are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Hardware
 
 - MCU: WCH CH552G (8051-core, 16 KB flash, ~876 B usable XRAM), SOP-16
   package
-- USB-C connector, two mechanical/membrane switches, two simple RGB LEDs
-  (not addressable: each colour channel is its own GPIO pin). Only the
-  optional v2 LED feature drives them, see below.
-- Wiring (determined empirically, see `tools/pin_discovery`):
+- USB-C connector, two switches, two simple RGB LEDs (not addressable:
+  each colour channel is its own GPIO pin). Only the optional LED build
+  drives them.
+- Wiring (found with the [hardware tools](#hardware-tools)):
   - Switch 1 → P3.2 (pin number `32` in ch55xduino's scheme)
   - Switch 2 → P1.4 (pin number `14`)
   - LEDs → two simple RGB LEDs, active-LOW (common-anode: a pin driven
@@ -27,54 +47,51 @@ keyboard-HID behavior matters more than extra features.
     | LED 1 | P1.7 (`17`) | P3.1 (`31`) | P3.0 (`30`) |
     | LED 2 | P1.1 (`11`, SOP-16 pin 9) | P3.3 (`33`) | P3.4 (`34`) |
 
-    Found with `tools/led_pin_discovery` and `tools/led2_red_hunt`.
+## Repository layout
 
-## Firmware
+| path | what |
+|---|---|
+| `firmware/osu_macropad/` | the firmware (one sketch; the LED feature is a compile-time option) |
+| `flasher/` | the wait-and-flash scripts shipped in the release zip |
+| `tools/switch_finder/` | finds which pin each switch is on |
+| `tools/led_finder/` | finds the LED pins and their polarity |
+| `tools/loop_rate_probe/` | measures the firmware's main-loop rate (developer tool) |
+| `tests/hostsim/` | host-side simulation tests (run by CI) |
+| `scripts/` | build and release-packaging scripts (used locally and by CI) |
+| `.github/workflows/` | GitHub Actions: tests and builds on every push, releases on tags |
+
+## Building
 
 Built against [ch55xduino](https://github.com/DeqingSun/ch55xduino), an
 Arduino-compatible (plain C, not C++) core for CH55x chips, compiled with
-[arduino-cli](https://arduino.github.io/arduino-cli/) and SDCC.
-
-- `firmware/osu_macropad/` — the firmware. By default it's the minimal
-  version: no LEDs, just the two switches sending held keypresses (`z` for
-  switch 1, `x` for switch 2). An optional RGB LED feature can be compiled
-  in, see [Optional: RGB LEDs (v2)](#optional-rgb-leds-v2).
-- `tools/pin_discovery/` — a small diagnostic sketch used once to figure
-  out which GPIO pin each switch is wired to. Flash it, open any text
-  field, press each switch, and it types out the pin label (e.g. `P32 `)
-  that just went low.
-- `tools/led_pin_discovery/` — the same idea for the LEDs, which are
-  outputs: works out which pin drives which LED colour and the polarity,
-  see [Finding the LED pins](#finding-the-led-pins).
-
-### Building
+[arduino-cli](https://arduino.github.io/arduino-cli/) and SDCC. On Linux
+or macOS:
 
 ```sh
-arduino-cli core update-index \
-  --additional-urls https://raw.githubusercontent.com/DeqingSun/ch55xduino/ch55xduino/package_ch55xduino_mcs51_index.json
-arduino-cli core install CH55xDuino:mcs51 \
-  --additional-urls https://raw.githubusercontent.com/DeqingSun/ch55xduino/ch55xduino/package_ch55xduino_mcs51_index.json
-
-arduino-cli compile --fqbn "CH55xDuino:mcs51:ch552:usb_settings=user148" \
-  firmware/osu_macropad --output-dir firmware/osu_macropad/build
+scripts/build.sh firmware
 ```
 
-That's the minimal build (5208 bytes flash / 113 bytes RAM). It's
-byte-for-byte the same image as v1.1. To include the
-[RGB LED feature](#optional-rgb-leds-v2), add one build property:
+The first run downloads pinned versions of arduino-cli (1.6.0) and the
+CH55xDuino core (0.0.26) into `.toolchain/`, without touching any global
+Arduino install. It writes to `dist/`:
 
-```sh
-arduino-cli compile --fqbn "CH55xDuino:mcs51:ch552:usb_settings=user148" \
-  --build-property "compiler.cpp.extra_flags=-DENABLE_RGB_LEDS" \
-  firmware/osu_macropad --output-dir firmware/osu_macropad/build
-```
+- `osu_macropad.bin` / `.hex`: the plain build, no LED code at all
+  (5208 bytes flash / 113 bytes RAM)
+- `osu_macropad_rgb.bin` / `.hex`: with the
+  [RGB LED feature](#optional-rgb-leds) (9448 bytes flash / 240 bytes RAM)
 
-(7193 bytes flash / 171 bytes RAM.) Notes on the flag, all verified with
-ch55xduino 0.0.26:
+Flash a build with `flasher/flash.sh dist/osu_macropad_rgb.bin` (it uses
+`wchisp` from your `PATH` when run from the repo), or with any other
+CH55x flasher such as [chprog](https://pypi.org/project/chprog/).
+
+Building by hand with arduino-cli: FQBN
+`CH55xDuino:mcs51:ch552:usb_settings=user148`, and for the LED build add
+`--build-property "compiler.cpp.extra_flags=-DENABLE_RGB_LEDS"`. Notes on
+that flag, all verified with ch55xduino 0.0.26:
 
 - It has to be `compiler.cpp.extra_flags`. ch55xduino compiles the `.ino`
   through its "cpp" recipe (it's still SDCC and plain C).
-  `compiler.c.extra_flags` on its own does nothing: you get the minimal
+  `compiler.c.extra_flags` on its own does nothing: you get the plain
   build plus a compiler warning saying so.
 - Don't use `build.extra_flags`. The `usb_settings=user148` menu already
   uses it for `-DUSER_USB_RAM=148`, so overriding it hits the sketch's
@@ -83,57 +100,85 @@ ch55xduino 0.0.26:
   `// #define ENABLE_RGB_LEDS` near the top of
   `firmware/osu_macropad/src/ledControl/ledControl.h` instead.
 
-This produces `osu_macropad.ino.hex`. Convert it to a raw binary
-(needed by `chprog`, see below) with Python's `intelhex` package:
-
-```python
-from intelhex import IntelHex
-ih = IntelHex("firmware/osu_macropad/build/osu_macropad.ino.hex")
-ih.tobinfile("firmware/osu_macropad/build/osu_macropad.bin")
-```
-
-### Flashing
-
-The CH552 has a USB ROM bootloader, so no external programmer is needed —
-just a way to tell the chip to boot into it instead of running the
-currently-flashed firmware. On this particular board (no dedicated BOOT
-button), that's done by briefly pulling D+ high through a ~4.7–10 kΩ
-resistor to VCC while plugging in the USB cable.
-
-Flash with [`chprog`](https://pypi.org/project/chprog/) (actively
-maintained, supports many WCH chips including this board's bootloader
-version 2.50):
+### Tests
 
 ```sh
-pip install chprog
-chprog firmware/osu_macropad/build/osu_macropad.bin
+tests/hostsim/run.sh
 ```
 
-## Optional: RGB LEDs (v2)
+Compiles the real firmware sketch and LED driver with the host's `gcc`
+against a small fake Arduino/CH552 layer, then checks the LED output
+(colours, levels, effects, per-LED flash, multiplexing), fuzzes the
+menu gestures with randomised switch bounce, and tests saving and loading
+settings (including half-written saves and garbage data). No hardware
+needed.
 
-A compile-time opt-in feature (`ENABLE_RGB_LEDS`, see
-[Building](#building)). It lets you pick one static colour and brightness
-for both LEDs from the pad itself and keeps it across power cycles. Builds
-without the flag don't change at all.
+### Releases
+
+[GitHub Actions](.github/workflows/build.yml) runs the tests and builds
+both firmware variants and the tools on every push (the binaries are
+downloadable from the workflow run). Pushing a version tag publishes a
+release:
+
+1. Add a `## vX.Y.Z` section to [CHANGELOG.md](CHANGELOG.md) (it
+   becomes the release notes) and commit.
+2. `git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin main vX.Y.Z`
+
+The workflow then builds the zip with `scripts/package.sh` and attaches
+it, the two `.bin` files, the source of the bundled wchisp, and SHA-256
+checksums to a new GitHub release. Versions follow
+[semantic versioning](https://semver.org/).
+
+## Optional: RGB LEDs
+
+Included in `osu_macropad_rgb.bin` (compile-time flag `ENABLE_RGB_LEDS`,
+see [Building](#building)). It lets you pick a colour, a brightness and
+an effect from the pad itself and keeps them across power cycles. The
+plain build contains none of this code.
 
 ### Using it
 
-Every mode change is the same gesture: **hold both switches together
-until the LEDs flash red** (red-off-red-off), then let go.
+Every page change is the same gesture: **hold both switches together
+until the LEDs flash red**, then let go. The number of red flashes tells
+you where you are: 1 = colour page, 2 = brightness page, 3 = effect page,
+one long flash = saved.
 
-1. **Enter colour select:** start with both switches released for at
+1. **Enter the colour page:** start with both switches released for at
    least half a second, press both at the same time, and hold for
-   ~1 second.
-2. **Pick a colour:** tap switch 2 (`x`) for the next colour or switch 1
-   (`z`) for the previous one. The list wraps around: off, red, green,
-   blue, yellow, cyan, magenta, white. The LEDs preview the selection
-   live.
-3. **Go to brightness select:** hold both for ~0.5 s.
+   ~1 second (1 red flash).
+2. **Pick a colour:** tap switch 2 (`x`) for the next entry or switch 1
+   (`z`) for the previous one. The list wraps around:
+
+   | | entries |
+   |---|---|
+   | solid (both LEDs) | off, red, orange, yellow, green, cyan, blue, purple, pink, white |
+   | gradients (LED 1 → LED 2) | red → blue, green → violet, orange → yellow |
+   | animations | rainbow (one turn in ~4 s), rainbow slow (~16 s) |
+
+   The LEDs preview the selection live, animations included. In the
+   rainbows LED 2 trails LED 1 by a third of the colour wheel, so the
+   colours travel across the pad.
+3. **Go to the brightness page:** hold both for ~0.5 s (2 red flashes).
 4. **Pick a brightness:** switch 2 is brighter and switch 1 is dimmer,
-   through 16 levels (level 0 is the dimmest visible setting; it wraps
-   around).
-5. **Save:** hold both for ~0.5 s. The setting is written to the chip's
-   DataFlash and the pad goes back to normal.
+   through 5 levels, spaced so each one looks clearly different from its
+   neighbours (level 0 is the dimmest visible setting; it wraps around).
+5. **Go to the effect page:** hold both for ~0.5 s (3 red flashes). This
+   page is skipped for the two rainbows (they are the animation): the
+   hold saves straight away instead.
+6. **Pick an effect:** switch 2 / switch 1 step through
+   - **steady** (default),
+   - **breathing**: a slow (~3 s) fade in and out that never goes fully
+     dark,
+   - **flash on keypress**: a dim glow (~17% of the chosen brightness)
+     that jumps to full brightness while its key is held and fades back
+     over ~0.2 s after release. Each LED reacts only to its own switch:
+     LED 1 to switch 1 (`z`), LED 2 to switch 2 (`x`).
+
+   The effect previews live. Flash on keypress also flashes the matching
+   LED on your taps in the menu, and shows a demo flash that alternates
+   between the LEDs about once a second each.
+7. **Save:** hold both for ~0.5 s. One long red flash; the setting is
+   written to the chip's DataFlash and the pad goes back to normal.
 
 Details:
 
@@ -157,65 +202,104 @@ Details:
   without saving and goes back to the previously saved setting.
   Unplugging does the same, since nothing is written until the final
   save.
+- **The flash effect never slows a key down.** The key handler sends the
+  key to USB first and only then sets a flag for the LED code.
 - **Flash wear:** DataFlash is rated for ~10k writes per byte. Writes
   only happen on save, and only for bytes whose value changed. Saving the
   same setting again writes nothing.
-- **Fresh chip / invalid data:** defaults to white at 50% brightness. The
-  stored data has a magic byte and an inverted check copy, so leftovers
-  from the stock firmware are ignored.
-- **Brightness** is a 16-step software PWM advanced once per main-loop
-  pass, so there's no `delay()` and no hardware PWM dependency (the
-  CH552 only has 2 hardware PWM channels but up to 6 LED channels).
+- **Fresh chip / invalid data:** defaults to white, brightness level 3
+  (61%), steady. The stored data (DataFlash bytes 0-3: magic byte `0x5C`,
+  `level << 4 | colour`, effect, and `~(byte1 + byte2)` as a check) is
+  only used if the magic byte, the check and every field are valid, so
+  leftovers from the stock firmware, a half-finished save or garbage
+  never show up as a colour. **Settings saved by v1.0.0** (magic `0xA7`)
+  are not read: after updating, the pad starts at the defaults until you
+  save once. A rainbow keeps the effect stored but ignores it.
 - **Colour mixing is time-multiplexed.** Each LED's R, G and B dies
   share a single resistor on the common anode, so lighting two at once
   makes the lowest-voltage die (red) hog the current and the others
-  barely glow. The firmware lights one channel at a time and relies on
-  your eye to blend them. Peak brightness is about a third of the
-  maximum, which is fine for status LEDs. `LED_GAIN_R/G/B` in
-  `ledControl.h` trim each channel so white looks white.
+  barely glow. The firmware lights one channel per LED at a time (R, G,
+  B, R, ... one per main-loop pass; the two LEDs are independent, which
+  is what makes gradients possible) and relies on your eye to blend
+  them. Peak brightness is about a third of the maximum, which is fine
+  for status LEDs.
+- **Brightness is 8-bit sigma-delta, not plain PWM.** Each channel has
+  an 8-bit duty and an accumulator; every time its slot comes round the
+  duty is added and the channel lights on carry. That gives 256 levels
+  per channel (needed for orange/pink/purple, smooth fades and the
+  rainbow) while keeping the light pulses evenly spread: a channel at
+  duty d pulses at (loop rate / 3) × d / 256. Plain 256-step PWM would
+  flicker at loop rate / 768, i.e. a few tens of Hz. A lit channel never
+  goes below `LED_MIN_DUTY` (4/256), which keeps even the dimmest glow
+  pulsing at about 160 Hz (the LED build measured ~30k loop passes/s).
+  At the very dimmest settings (low brightness with the breathing trough
+  or the flash glow) a minor channel can drop out instead, so e.g. a dim
+  orange glow looks red. Colours, effects and animations are recomputed
+  every 4 ms (`LED_RENDER_MS`), never with `delay()`, floats or
+  divisions; every other loop pass costs only a few additions and two
+  port writes.
 
-The timing constants are all `#define`s at the top of the "LED settings
-menu" section in `firmware/osu_macropad/osu_macropad.ino`. That section's
-comment also explains the gesture detection in more detail.
+### Tuning
 
-### Finding the LED pins
+All of these are plain `#define`s or tables; rebuild after changing them.
 
-The pin → colour mapping and the polarity (common-anode vs
-common-cathode) have to be found on the real hardware once. For this
-board the results are already filled in (see the table above); this
-section is for a different board with the same chip. With `-1`
-placeholder pins the LED build compiles with a warning and the LEDs stay
-dark.
+| what | where |
+|---|---|
+| RGB of every colour (also used by the gradients and the rainbow's key colours) | `ledPalette[]` in `src/ledControl/ledControl.c` |
+| per-channel gain (white balance), 0..16 | `LED_GAIN_R/G/B` in `src/ledControl/ledControl.h` |
+| rainbow speeds, LED 2 offset | `LED_RAINBOW_SPEED`, `LED_RAINBOW_SLOW_SPEED`, `LED_RAINBOW_LED2_OFFSET` in `ledControl.h` |
+| breathing speed and darkest point | `LED_BREATHE_SPEED`, `LED_BREATHE_MIN` (shape: `ledBreatheCurve[]` in `ledControl.c`) |
+| flash glow, fade time, demo interval | `LED_FLASH_GLOW`, `LED_FLASH_FADE_MS`, `LED_FLASH_DEMO_MS` |
+| lowest duty of a lit channel (flicker vs. dimness) | `LED_MIN_DUTY` |
+| menu gesture timing, confirmation flashes | top of the "LED settings menu" section in `osu_macropad.ino` |
 
-1. Build and flash `tools/led_pin_discovery` (same `arduino-cli compile`
-   command, pointed at that folder; convert and flash with `chprog` as
-   above).
-2. Open a plain text editor and give it keyboard focus.
-3. Press switch 1 to start. The firmware types the label of the pin
-   under test on a new line (e.g. `P15 `) and repeats this pattern on
-   that pin every 3 s: **one long steady glow**, a pause, then **three
-   quick blinks**.
-   - Lights on the long glow → that pin is **active-HIGH**
-     (common-cathode) → `LED_ACTIVE_HIGH 1`
-   - Lights on the three blinks → **active-LOW** (common-anode) →
-     `LED_ACTIVE_HIGH 0`
-   - Nothing lights → not an LED pin
+Speeds count turns or breaths per 65.536 s (`millis()` wrapping at
+16 bits), so e.g. `LED_RAINBOW_SPEED 16` is one turn per 4.1 s.
 
-   Every other candidate pin is left floating (high-impedance, no
-   pull-up), so it can't light any LED whichever polarity they turn out
-   to have.
-4. Type what you saw after the label with your normal keyboard (e.g.
-   `LED1 red, 3 blinks`), then press switch 1 for the next pin (switch 2
-   goes back one). There are 8 candidate pins (`11`, `15`, `16`, `17`,
-   `30`, `31`, `33`, `34`).
-5. Fill in `LED1_R_PIN` … `LED2_B_PIN` and `LED_ACTIVE_HIGH` at the top of
-   `ledControl.h`. If both LEDs light from the same three pins (wired in
-   parallel), fill in only `LED1_*` and leave `LED2_*` at `-1`.
+### Measuring the loop rate
 
-If one LED channel doesn't turn up on any candidate, run
-`tools/led2_red_hunt`. It runs by itself, with no switch input. It also
-drives the two switch pins (LOW only) and sweeps every pin pair, which
-the first tool does not do. On this board it found LED 2's red on `11`.
+How fast the main loop runs decides how smooth the LED multiplexing is
+(and how quickly a key edge is noticed). `tools/loop_rate_probe` runs
+the real firmware and, 10 s after plug-in, types `loops/s <number>` once
+a second, 10 times. Open a text editor first. It needs the firmware
+folder on the include path:
+
+```sh
+scripts/build.sh tool tools/loop_rate_probe "-I$PWD/firmware/osu_macropad"
+# LED build (measures whatever LED setting is saved; a rainbow is the
+# slowest case):
+scripts/build.sh tool tools/loop_rate_probe "-I$PWD/firmware/osu_macropad -DENABLE_RGB_LEDS"
+```
+
+Flash `dist/loop_rate_probe.bin`, and flash the firmware back afterwards.
+
+## Hardware tools
+
+Small sketches for working out the wiring of a pad, e.g. a different
+board with the same chip. Build one with
+`scripts/build.sh tool tools/<name>` and flash `dist/<name>.bin`. They
+type their results as keystrokes, so open a plain text editor first, and
+flash the real firmware back when you're done.
+
+- **`tools/switch_finder`**: press each switch and it types the pin that
+  went LOW, e.g. `P32 `. Every candidate pin is an input with pull-up;
+  nothing is driven, so it's safe on any wiring. Put the results in
+  `SWITCH1_PIN` / `SWITCH2_PIN` in `osu_macropad.ino`.
+- **`tools/led_finder`**: press switch 1 to start. It types a pin label
+  (e.g. `P15 `) and drives that pin in a repeating pattern: one long glow
+  (pin HIGH), then three quick blinks (pin LOW). An LED lighting on the
+  long glow is active-HIGH (`LED_ACTIVE_HIGH 1`), on the blinks
+  active-LOW (`LED_ACTIVE_HIGH 0`); nothing lit means it's not an LED
+  pin. Switch 1 moves to the next pin, switch 2 back one. Pins not under
+  test float, so they can't light anything whatever the polarity.
+
+  Put the results in `LED1_R_PIN` … `LED2_B_PIN` and `LED_ACTIVE_HIGH` at
+  the top of `firmware/osu_macropad/src/ledControl/ledControl.h`. If both
+  LEDs light from the same three pins (wired in parallel), fill in only
+  `LED1_*` and leave `LED2_*` at `-1`. With `-1` placeholder pins the LED
+  build compiles with a warning and the LEDs stay dark.
+- **`tools/loop_rate_probe`**: see
+  [Measuring the loop rate](#measuring-the-loop-rate).
 
 ## Notes on the original stock firmware
 
@@ -233,13 +317,16 @@ favor of writing this clean-room replacement instead.
   the Arduino-compatible core and USB HID keyboard library this firmware
   is built on; the vendored files under `src/userUsbHidKeyboard/` in each
   sketch originate from that project. See its repository for licensing.
+- [wchisp](https://github.com/ch32-rs/wchisp) by the ch32-rs team — the
+  USB ISP programming tool bundled in the release zip (GPL-2.0, shipped
+  unmodified with its licence; source attached to each release).
 - [chprog](https://pypi.org/project/chprog/) by wagiminator — the
-  flashing tool used to write firmware to the chip over its USB
-  bootloader.
+  flashing tool used during development.
 
 ## License
 
-Original code in this repository (the `.ino` sketches and
+Original code in this repository (the `.ino` sketches, scripts, tests and
 `firmware/osu_macropad/src/ledControl/`) is released under the MIT
 License — see [LICENSE](LICENSE). Vendored files under
 `src/userUsbHidKeyboard/` retain their upstream ch55xduino licensing.
+The wchisp binaries in release zips are GPL-2.0.

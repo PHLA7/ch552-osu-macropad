@@ -4,9 +4,9 @@
 /*
   LED driver for the macropad's two simple (non-addressable) RGB LEDs.
 
-  Optional feature (v2). It is compiled in only when ENABLE_RGB_LEDS is
-  defined. Without it this header adds no code, and the minimal firmware
-  builds to exactly the same image as v1.1.
+  Optional feature (v1.0.0, extended in v1.1.0). It is compiled in only when
+  ENABLE_RGB_LEDS is defined. Without it this header adds no code, and the
+  minimal firmware builds to exactly the same image as v0.1.1.
 
   How to enable it (pick ONE):
     - arduino-cli (preferred):
@@ -42,8 +42,8 @@
 
    Leave a channel at -1 if it isn't connected. If both LEDs share their
    R/G/B pins (wired in parallel), fill in LED1_* only and leave every
-   LED2_* at -1. Both LEDs always show the same colour, so the two sets
-   of pins are driven identically.
+   LED2_* at -1 (gradients and the rainbow offset then show LED1's half).
+   Pins must be on P1 or P3: the driver writes the port latches directly.
 
    Results on the real board (tools/led_pin_discovery, then
    tools/led2_red_hunt):
@@ -60,11 +60,9 @@
 #define LED2_G_PIN 33
 #define LED2_B_PIN 34
 
-/* Per-channel gain, 0..16 (16 = full brightness). The three dies of an LED
-   share one resistor and are lit one at a time, so each channel's current
-   and efficiency differ; lower a gain to dim a channel that dominates the
-   mix (typically green or blue) until white looks white. A gain of 0
-   disables the channel. Tune by eye. */
+/* Per-channel gain, 0..16 (16 = full). Each LED's dies share one resistor
+   and are lit one at a time, so their brightness differs; lower a gain until
+   white looks white. Applied to the colour tables at compile time. */
 #ifndef LED_GAIN_R
 #define LED_GAIN_R 16
 #endif
@@ -96,29 +94,75 @@
 #include <stdint.h>
 // clang-format on
 
-// Colour indices, in the order the colour-select mode cycles through them.
+// Colour list, in the order colour-select mode cycles through it. The RGB
+// values are in ledPalette[] in ledControl.c.
 #define LED_COLOR_OFF 0
 #define LED_COLOR_RED 1
-#define LED_COLOR_GREEN 2
-#define LED_COLOR_BLUE 3
-#define LED_COLOR_YELLOW 4
+#define LED_COLOR_ORANGE 2
+#define LED_COLOR_YELLOW 3
+#define LED_COLOR_GREEN 4
 #define LED_COLOR_CYAN 5
-#define LED_COLOR_MAGENTA 6
-#define LED_COLOR_WHITE 7
-#define LED_NUM_COLORS 8
+#define LED_COLOR_BLUE 6
+#define LED_COLOR_PURPLE 7
+#define LED_COLOR_PINK 8
+#define LED_COLOR_WHITE 9
+#define LED_COLOR_GRAD_RED_BLUE 10      // LED1 red, LED2 blue
+#define LED_COLOR_GRAD_GREEN_VIOLET 11  // LED1 green, LED2 violet
+#define LED_COLOR_GRAD_ORANGE_YELLOW 12 // LED1 orange, LED2 yellow
+#define LED_COLOR_RAINBOW 13
+#define LED_COLOR_RAINBOW_SLOW 14
+#define LED_NUM_COLORS 15
+#define LED_IS_RAINBOW(c) ((c) >= LED_COLOR_RAINBOW)
 
-// Brightness levels 0..15. Level n is a software-PWM duty cycle of
-// (n+1)/16. Level 0 is the dimmest visible setting, not off ("off" is a
-// colour), and level 15 is fully on.
-#define LED_NUM_LEVELS 16
-#define LED_MAX_LEVEL 15
+// Effects. Rainbows ignore the effect (they are the animation).
+#define LED_EFFECT_STEADY 0
+#define LED_EFFECT_BREATHE 1
+#define LED_EFFECT_FLASH 2 // dim glow; each LED lights to full on its own switch
+#define LED_NUM_EFFECTS 3
+#define LED_EFFECT_DEMO 0x80 // OR into the effect for the menu preview
 
-// Led_loadSettings() returns the saved colour and level packed into one
-// byte (level in the high nibble, colour in the low nibble), or
+// Brightness levels 0..4, spaced roughly evenly to the eye (the scale per
+// level is ledLevelScale[] in ledControl.c). Level 0 is the dimmest visible
+// setting, not off ("off" is a colour).
+#define LED_NUM_LEVELS 5
+#define LED_MAX_LEVEL 4
+
+// Animation tunables. Speeds are "per 65.536 s" so millis() wraps cleanly.
+#ifndef LED_RAINBOW_SPEED
+#define LED_RAINBOW_SPEED 16 // wheel turns per 65.536 s: 4.1 s per turn
+#endif
+#ifndef LED_RAINBOW_SLOW_SPEED
+#define LED_RAINBOW_SLOW_SPEED 4 // 16.4 s per turn
+#endif
+#ifndef LED_RAINBOW_LED2_OFFSET
+#define LED_RAINBOW_LED2_OFFSET 21845 // LED2 lags LED1 by 1/3 turn (65536 = 1)
+#endif
+#ifndef LED_BREATHE_SPEED
+#define LED_BREATHE_SPEED 22 // breaths per 65.536 s: 2.98 s per breath
+#endif
+#ifndef LED_BREATHE_MIN
+#define LED_BREATHE_MIN 24 // breathing trough, of 255
+#endif
+#ifndef LED_FLASH_GLOW
+#define LED_FLASH_GLOW 43 // flash effect idle glow, of 255 (~17%)
+#endif
+#ifndef LED_FLASH_FADE_MS
+#define LED_FLASH_FADE_MS 200 // fade-out after the last key is released
+#endif
+#ifndef LED_FLASH_DEMO_MS
+#define LED_FLASH_DEMO_MS 1000 // menu preview: each LED gets a demo flash this often, alternating
+#endif
+#ifndef LED_MIN_DUTY
+#define LED_MIN_DUTY 4 // floor for a lit channel, of 255: dimmer pulses get too sparse (flicker)
+#endif
+#define LED_RENDER_MS 4 // recompute the duties this often (250 Hz)
+
+// Led_loadSettings() returns colour | level << 4 | effect << 8, or
 // LED_SETTINGS_NONE if nothing valid is stored.
-#define LED_SETTINGS_NONE 0xFF
-#define LED_SETTINGS_COLOR(packed) ((packed)&0x0F)
-#define LED_SETTINGS_LEVEL(packed) ((packed) >> 4)
+#define LED_SETTINGS_NONE 0xFFFF
+#define LED_SETTINGS_COLOR(s) ((uint8_t)(s)&0x0F)
+#define LED_SETTINGS_LEVEL(s) ((uint8_t)(s) >> 4)
+#define LED_SETTINGS_EFFECT(s) ((uint8_t)((s) >> 8))
 
 #ifdef __cplusplus
 extern "C" {
@@ -127,20 +171,24 @@ extern "C" {
 // Configure the LED pins as outputs, driven to "off".
 void Led_init(void);
 
-// Choose what the LEDs show. Takes effect on the next Led_tick(). Cheap
-// enough to call on every loop pass.
-void Led_show(uint8_t color, uint8_t level);
+// Choose what the LEDs show (takes effect within LED_RENDER_MS). Cheap enough
+// to call on every loop pass.
+void Led_show(uint8_t color, uint8_t level, uint8_t effect);
 
-// Advance the software PWM by one step. Call this once per main-loop pass.
-// It never blocks, and it only touches a GPIO when that channel's on/off
-// state actually changes.
-void Led_tick(void);
+// Record a debounced switch edge for the flash effect. `keys` has bit 0 set
+// while switch 1 is down and bit 1 while switch 2 is down (LED1 follows
+// switch 1, LED2 follows switch 2). Call it after the Keyboard_press/release,
+// never before. Only stores two small bitmasks.
+void Led_notifyKey(uint8_t keys);
+
+// One step of the LED multiplexing, once per main-loop pass. Never blocks.
+// `now` is millis(), truncated.
+void Led_tick(uint16_t now);
 
 // Persistent settings in the CH552 DataFlash (eeprom_* API).
-uint8_t Led_loadSettings(void);
-// Writes only the bytes that differ from what's already stored, so saving
-// unchanged settings costs no flash write cycles.
-void Led_saveSettings(uint8_t color, uint8_t level);
+uint16_t Led_loadSettings(void);
+// Writes only the bytes that differ from what's already stored.
+void Led_saveSettings(uint8_t color, uint8_t level, uint8_t effect);
 
 #ifdef __cplusplus
 } // extern "C"

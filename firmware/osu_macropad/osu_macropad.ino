@@ -14,7 +14,7 @@
   Both switches are wired to pull their pin to GND when pressed, so we
   use the internal pull-up and treat LOW as "pressed".
 
-  Input-latency notes (v1.1):
+  Input-latency notes (v0.1.1):
     - USB HID polling interval is set to 1ms in
       src/userUsbHidKeyboard/USBconstant.c (down from the stock 10ms),
       so the OS asks the device for updates ~1000x/sec instead of
@@ -28,13 +28,13 @@
       descriptor, so the pad no longer wakes a sleeping PC on keypress
       (that first press would otherwise be silently swallowed).
 
-  Optional RGB LED feature (v2), compile-time opt-in:
+  Optional RGB LED feature (v1.1.0), compile-time opt-in:
     Built WITHOUT ENABLE_RGB_LEDS (the default), this firmware is
-    exactly v1.1: no LED code is compiled in and the key handling is
-    unchanged. Built WITH it, a two-button gesture menu sets one static
-    colour and brightness for both LEDs and saves it to DataFlash. See
-    "LED settings menu" below and README.md. The LED pins and polarity
-    are set in src/ledControl/ledControl.h.
+    exactly v0.1.1: no LED code is compiled in and the key handling is
+    unchanged. Built WITH it, a two-button gesture menu sets a colour
+    (solid, gradient or rainbow), a brightness and an effect, and saves
+    them to DataFlash. See "LED settings menu" below and README.md. The
+    LED pins and polarity are set in src/ledControl/ledControl.h.
 
   cli board options: usb_settings=user148
 */
@@ -76,15 +76,16 @@ unsigned long switch2LastChange = 0;
    ======================================================================
 
    Spec: hold both switches together for a while to enter colour-select
-   mode. Single presses of SW1/SW2 cycle through 8 static colours. Hold
-   both again to switch to brightness-select mode (16 levels), and hold
-   both a third time to save and return to normal. Every mode change
-   flashes the LEDs red. Both LEDs always show the same colour and
-   brightness: the spec describes a single setting, not one per LED.
+   mode. Single presses of SW1/SW2 cycle through the colour list (solid
+   colours, gradients, rainbows). Hold both again for brightness-select
+   (5 levels), again for effect-select (steady, breathing, flash on
+   keypress; skipped for rainbows, which are their own animation), and
+   once more to save and return to normal. Entering page N flashes the
+   LEDs red N times; saving gives one long red flash.
 
-     NORMAL --(chord, ENTER)--> COLOR --(chord)--> BRIGHTNESS --(chord)--> save, NORMAL
-        ^                         |                     |
-        +------- idle LED_MENU_TIMEOUT_MS: discard edits, no save -------+
+     NORMAL --(chord, ENTER)--> COLOR --(chord)--> BRIGHTNESS --(chord)--> EFFECT --(chord)--> save, NORMAL
+        ^                         |                     |   (rainbow: save)          |
+        +------------- idle LED_MENU_TIMEOUT_MS: discard edits, no save -------------+
 
    "Chord" means both switches held down at the same time,
    continuously, for the hold time. It fires once, at the moment the
@@ -114,11 +115,11 @@ unsigned long switch2LastChange = 0;
 
    Key forwarding (no added latency, no stray keys while configuring):
      - In NORMAL mode, keypresses go to USB immediately, exactly as in
-       v1.1. The firmware can't know a chord is coming, and holding key
+       v0.1.1. The firmware can't know a chord is coming, and holding key
        presses back would add latency to every hit.
      - When the entry chord fires, 'z' and 'x' (which are held down at
        that point) are released over USB first. After that, NO
-       keystrokes are sent while in COLOR or BRIGHTNESS mode.
+       keystrokes are sent while in the COLOR, BRIGHTNESS or EFFECT page.
      - After any mode exit, keys stay suppressed until BOTH switches
        are physically released. The OS therefore never sees a
        half-pressed key, and every key-down it receives has a matching
@@ -127,14 +128,14 @@ unsigned long switch2LastChange = 0;
    down (and a focused text field may auto-repeat them). Enter the menu
    with a non-text window focused, e.g. the desktop or osu!'s main menu.
 
-   Inside COLOR / BRIGHTNESS mode:
+   Inside the COLOR / BRIGHTNESS / EFFECT pages:
      - A single switch acts on RELEASE, and only if the other switch
        wasn't pressed at any point during that press ("tainted"
        otherwise). This way the first half of a chord never
        accidentally steps the colour/brightness before the second
        switch lands.
-     - SW2 ('x') steps forward (next colour / brighter) and SW1 ('z')
-       steps backward (previous colour / dimmer). Both wrap around.
+     - SW2 ('x') steps forward (next colour / brighter / next effect)
+       and SW1 ('z') steps backward. All wrap around.
        Rationale: in osu! z is normally the left key and x the right,
        and left = back / right = forward is the usual UI convention.
        Two directions also let you correct an overshoot without going
@@ -162,18 +163,22 @@ unsigned long switch2LastChange = 0;
 // restarts the quiet period nor counts as a menu tap.
 #define LED_MENU_MIN_PRESS_MS 20
 
-// Confirmation flash: red at full brightness, on/off/on/off, this long
-// each. It ends on an "off" gap, so it stays distinguishable even when
-// the selected colour is itself red.
+// Confirmation flashes: red at full brightness, N x (on, off) of this
+// length when entering page N. Ending on an "off" gap keeps them visible
+// even when the selected colour is itself red.
 #define LED_FLASH_STEP_MS 120
+#define LED_SAVE_FLASH_MS 500  // the single long flash on save
 
 // Used when nothing valid is stored yet (fresh chip or corrupted data).
 #define LED_DEFAULT_COLOR LED_COLOR_WHITE
-#define LED_DEFAULT_LEVEL 7  // (7+1)/16 = 50% duty
+#define LED_DEFAULT_LEVEL 3  // 156/255 = 61%
+#define LED_DEFAULT_EFFECT LED_EFFECT_STEADY
 
+// The value is also the page's flash count.
 #define MENU_NORMAL 0
 #define MENU_COLOR 1
 #define MENU_BRIGHTNESS 2
+#define MENU_EFFECT 3
 
 uint8_t menuMode = MENU_NORMAL;
 bool menuWaitRelease = false;  // ignore everything until both are up
@@ -187,26 +192,37 @@ unsigned long switch2PressedAt = 0;
 unsigned long firstPressAt = 0;  // when the first of the two went down
 unsigned long chordStart = 0;    // when the second one went down
 unsigned long lastActivity = 0;  // last debounced edge (menu timeout)
-bool flashing = false;
-unsigned long flashStart = 0;
+uint8_t flashLeft = 0;         // confirmation flashes still to show
+unsigned int flashOnMs = 0;    // on-time of each of them
+unsigned long flashStart = 0;  // start of the current one
 
 uint8_t ledColor = LED_DEFAULT_COLOR;  // live value (shown and edited)
 uint8_t ledLevel = LED_DEFAULT_LEVEL;
+uint8_t ledEffect = LED_DEFAULT_EFFECT;
 uint8_t savedColor = LED_DEFAULT_COLOR;  // value stored in DataFlash
 uint8_t savedLevel = LED_DEFAULT_LEVEL;
+uint8_t savedEffect = LED_DEFAULT_EFFECT;
 
 void ledMenuInit(void) {
-  uint8_t packed = Led_loadSettings();
-  if (packed != LED_SETTINGS_NONE) {
-    savedColor = LED_SETTINGS_COLOR(packed);
-    savedLevel = LED_SETTINGS_LEVEL(packed);
+  unsigned int stored = Led_loadSettings();
+  if (stored != LED_SETTINGS_NONE) {
+    savedColor = LED_SETTINGS_COLOR(stored);
+    savedLevel = LED_SETTINGS_LEVEL(stored);
+    savedEffect = LED_SETTINGS_EFFECT(stored);
   }
   // Nothing is written at boot, even when the defaults are used. Flash
   // is written only on an explicit save.
   ledColor = savedColor;
   ledLevel = savedLevel;
+  ledEffect = savedEffect;
   Led_init();
-  Led_show(ledColor, ledLevel);
+  Led_show(ledColor, ledLevel, ledEffect);
+}
+
+void ledStartFlash(uint8_t count, unsigned int onMs, unsigned long now) {
+  flashLeft = count;
+  flashOnMs = onMs;
+  flashStart = now;
 }
 
 uint8_t stepWrap(uint8_t value, uint8_t count, bool forward) {
@@ -222,6 +238,8 @@ void ledMenuStep(uint8_t sw) {
     ledColor = stepWrap(ledColor, LED_NUM_COLORS, forward);
   } else if (menuMode == MENU_BRIGHTNESS) {
     ledLevel = stepWrap(ledLevel, LED_NUM_LEVELS, forward);
+  } else if (menuMode == MENU_EFFECT) {
+    ledEffect = stepWrap(ledEffect, LED_NUM_EFFECTS, forward);
   }
 }
 
@@ -304,14 +322,21 @@ void ledMenuUpdate(unsigned long now) {
       menuMode = MENU_COLOR;
     } else if (menuMode == MENU_COLOR) {
       menuMode = MENU_BRIGHTNESS;
+    } else if (menuMode == MENU_BRIGHTNESS && !LED_IS_RAINBOW(ledColor)) {
+      menuMode = MENU_EFFECT;
     } else {
-      Led_saveSettings(ledColor, ledLevel);  // skips unchanged bytes
+      // Rainbows skip the effect page; their stored effect is ignored.
+      Led_saveSettings(ledColor, ledLevel, ledEffect);  // skips unchanged bytes
       savedColor = ledColor;
       savedLevel = ledLevel;
+      savedEffect = ledEffect;
       menuMode = MENU_NORMAL;
     }
-    flashing = true;
-    flashStart = now;
+    if (menuMode == MENU_NORMAL) {
+      ledStartFlash(1, LED_SAVE_FLASH_MS, now);
+    } else {
+      ledStartFlash(menuMode, LED_FLASH_STEP_MS, now);
+    }
     lastActivity = now;
   }
 
@@ -319,6 +344,7 @@ void ledMenuUpdate(unsigned long now) {
     // Abandon the menu without saving.
     ledColor = savedColor;
     ledLevel = savedLevel;
+    ledEffect = savedEffect;
     menuMode = MENU_NORMAL;
     chordArmed = false;
     menuWaitRelease = true;
@@ -330,22 +356,27 @@ void ledMenuUpdate(unsigned long now) {
     menuWaitRelease = false;
   }
 
-  if (flashing) {
-    unsigned long t = now - flashStart;
-    if (t >= 4 * LED_FLASH_STEP_MS) {
-      flashing = false;
-    } else if (t < LED_FLASH_STEP_MS ||
-               (t >= 2 * LED_FLASH_STEP_MS && t < 3 * LED_FLASH_STEP_MS)) {
-      Led_show(LED_COLOR_RED, LED_MAX_LEVEL);
-    } else {
-      Led_show(LED_COLOR_OFF, 0);
-    }
+  if (flashLeft != 0 &&
+      (now - flashStart) >= (unsigned long)(flashOnMs + LED_FLASH_STEP_MS)) {
+    flashStart += flashOnMs + LED_FLASH_STEP_MS;
+    flashLeft--;
   }
-  if (!flashing) {
-    Led_show(ledColor, ledLevel);
+  if (flashLeft != 0) {
+    if ((now - flashStart) < flashOnMs) {
+      Led_show(LED_COLOR_RED, LED_MAX_LEVEL, LED_EFFECT_STEADY);
+    } else {
+      Led_show(LED_COLOR_OFF, 0, LED_EFFECT_STEADY);
+    }
+  } else if (menuMode == MENU_NORMAL) {
+    Led_show(ledColor, ledLevel, ledEffect);
+  } else if (menuMode == MENU_EFFECT) {
+    Led_show(ledColor, ledLevel, ledEffect | LED_EFFECT_DEMO);
+  } else {
+    // Colour and brightness pages preview without the effect.
+    Led_show(ledColor, ledLevel, LED_EFFECT_STEADY);
   }
 
-  Led_tick();
+  Led_tick((unsigned int)now);
 }
 #endif  // ENABLE_RGB_LEDS
 
@@ -368,7 +399,7 @@ void loop() {
 #ifdef ENABLE_RGB_LEDS
     // LED builds: the menu sees every debounced edge first and decides
     // whether it reaches USB. In minimal builds this line doesn't exist
-    // and the block below always runs, exactly as in v1.1.
+    // and the block below always runs, exactly as in v0.1.1.
     if (ledMenuSwitchEdge(1, now))
 #endif
     {
@@ -378,6 +409,10 @@ void loop() {
         Keyboard_release(SWITCH1_KEY);
       }
     }
+#ifdef ENABLE_RGB_LEDS
+    // Only after the USB call: the flash effect must never delay a key.
+    Led_notifyKey((switch1Pressed ? 1 : 0) | (switch2Pressed ? 2 : 0));
+#endif
   }
 
   bool s2 = !digitalRead(SWITCH2_PIN);
@@ -394,10 +429,13 @@ void loop() {
         Keyboard_release(SWITCH2_KEY);
       }
     }
+#ifdef ENABLE_RGB_LEDS
+    Led_notifyKey((switch1Pressed ? 1 : 0) | (switch2Pressed ? 2 : 0));
+#endif
   }
 
 #ifdef ENABLE_RGB_LEDS
-  // Non-blocking: a few comparisons plus one software-PWM step.
+  // Non-blocking: a few comparisons plus one LED multiplexing step.
   ledMenuUpdate(now);
 #endif
 

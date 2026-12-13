@@ -1,0 +1,103 @@
+name: build
+
+# Every push / pull request: run the host simulation tests and build both
+# firmware variants plus the hardware tools (downloadable as a workflow
+# artifact). Pushing a tag like v1.2.3 additionally publishes a GitHub
+# Release with the flashing zip.
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache toolchain
+        uses: actions/cache@v6
+        with:
+          path: .toolchain
+          key: toolchain-${{ hashFiles('scripts/build.sh', 'scripts/package.sh') }}
+
+      - name: Host simulation tests
+        run: tests/hostsim/run.sh
+
+      - name: Build firmware (plain + RGB)
+        run: scripts/build.sh firmware
+
+      - name: Build tools
+        run: |
+          scripts/build.sh tool tools/switch_finder
+          scripts/build.sh tool tools/led_finder
+
+      - name: Plain build must not contain LED code
+        run: |
+          # The RGB build is a strict superset; if the plain build grew to
+          # match it, ENABLE_RGB_LEDS leaked into the default build.
+          plain=$(stat -c %s dist/osu_macropad.bin)
+          rgb=$(stat -c %s dist/osu_macropad_rgb.bin)
+          echo "plain=$plain rgb=$rgb"
+          test "$plain" -lt "$rgb"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: binaries-${{ github.sha }}
+          path: dist/*.bin
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache toolchain
+        uses: actions/cache@v6
+        with:
+          path: .toolchain
+          key: toolchain-${{ hashFiles('scripts/build.sh', 'scripts/package.sh') }}
+
+      - name: Build and package
+        run: |
+          scripts/build.sh firmware
+          scripts/package.sh "$GITHUB_REF_NAME"
+          cd dist && sha256sum *.zip *.bin > SHA256SUMS.txt
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          # Section between "## <tag>" and the next "## " heading.
+          awk -v tag="## $GITHUB_REF_NAME" '
+            index($0, tag) == 1 { on = 1; next }
+            on && /^## / { exit }
+            on { print }' CHANGELOG.md > notes.md
+          cat >> notes.md <<EOF
+
+          ### Install
+          Download **ch552-osu-macropad-$GITHUB_REF_NAME.zip** below and follow
+          [INSTALLATION.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/INSTALLATION.md).
+          The zip bundles [wchisp](https://github.com/ch32-rs/wchisp) (GPL-2.0);
+          its source is attached as \`wchisp-*-source.tar.gz\`.
+          EOF
+          cat notes.md
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md \
+            dist/ch552-osu-macropad-*.zip \
+            dist/osu_macropad.bin dist/osu_macropad_rgb.bin \
+            dist/wchisp-*-source.tar.gz \
+            dist/SHA256SUMS.txt

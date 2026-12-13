@@ -5,3 +5,6 @@ build/
 *.map
 *.lk
 *.mem
+.toolchain/
+dist/
+build_led/
