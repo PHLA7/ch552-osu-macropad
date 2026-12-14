@@ -3,6 +3,27 @@
 Versions follow [semantic versioning](https://semver.org/). Each GitHub
 release takes its notes from the matching section below.
 
+## v1.2.0
+
+- **Hold switch 1 while plugging in** to enter programming mode, no
+  resistor or opening the pad needed. Works in both firmware builds and
+  in the hardware tools, so after the first install every update is just
+  hold, plug in, flash. The first install from stock firmware still needs
+  the resistor. The RGB build blinks both LEDs red twice to confirm.
+- **Custom keys**: each switch can send any key or a combo of up to 4
+  (e.g. `ctrl+z`). Set them with the flasher, no compiling (stored on the
+  chip, kept across firmware updates, checked at every start-up), or at
+  compile time with `SWITCH1_KEYS` / `SWITCH2_KEYS`. Stored keys win;
+  `-DIGNORE_STORED_KEYS` turns them off. See "Custom keys" in the README.
+- The flasher can change only the keys and leave the firmware alone.
+- Windows flasher rewritten in PowerShell (still started with
+  `flash-windows.bat`); still untested.
+- The bundled wchisp is now built from source with a small fix for the
+  CH552 (`flasher/wchisp-ch552-eeprom.patch`, upstream issue
+  ch32-rs/wchisp#95), needed to store the keys. It reports
+  `0.3.0+ch552-eeprom-fix`. Windows no longer needs the Visual C++
+  Redistributable.
+
 ## v1.1.0
 
 - RGB build: new colours (orange, pink, purple), split gradients

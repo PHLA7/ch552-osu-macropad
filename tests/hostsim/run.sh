@@ -8,7 +8,7 @@ FW=../../firmware/osu_macropad
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 fail=0
-for t in sim_led sim_fuzz sim_persist; do
+for t in sim_led sim_fuzz sim_persist sim_keys; do
   gcc -O2 -w -DENABLE_RGB_LEDS -DUSER_USB_RAM=148 -Iinc -I"$FW" -I"$FW/src/ledControl" "$t.c" -o "$OUT/$t" -lm
   echo "== $t"
   if ! "$OUT/$t" > "$OUT/$t.log" 2>&1; then

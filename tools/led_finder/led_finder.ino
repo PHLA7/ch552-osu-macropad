@@ -41,6 +41,9 @@
   If both LEDs light from the same three pins, they're wired in parallel:
   fill in only LED1_* in ledControl.h and leave LED2_* at -1.
 
+  Holding switch 1 while plugging in starts the USB bootloader instead
+  (src/bootEntry/bootEntry.h), for re-flashing without opening the pad.
+
   cli board options: usb_settings=user148
 */
 
@@ -49,6 +52,7 @@
 #endif
 
 #include "src/userUsbHidKeyboard/USBHIDKeyboard.h"
+#include "src/bootEntry/bootEntry.h"
 
 #define SWITCH1_PIN 32  // P3.2: next candidate pin
 #define SWITCH2_PIN 14  // P1.4: previous candidate pin
@@ -94,9 +98,6 @@ void selectCandidate(int8_t index) {
   currentDrive = DRIVE_FLOAT;
   // Label on a new line, e.g. "P15 ": port digit then bit digit.
   uint8_t pin = candidatePins[current];
-  // Space before Enter: if the user's notes end in a word, an editor's
-  // completion popup could swallow the Enter.
-  Keyboard_write(' ');
   Keyboard_write('\n');
   Keyboard_write('P');
   Keyboard_write('0' + pin / 10);
@@ -106,6 +107,7 @@ void selectCandidate(int8_t index) {
 }
 
 void setup() {
+  bootEntryCheck();  // switch 1 held while plugging in -> USB bootloader
   USBInit();
   pinMode(SWITCH1_PIN, INPUT_PULLUP);
   pinMode(SWITCH2_PIN, INPUT_PULLUP);

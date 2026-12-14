@@ -5,6 +5,11 @@
 #                                         dist/osu_macropad_rgb.{hex,bin}
 #   scripts/build.sh tool <sketch dir> -> dist/<name>.{hex,bin}
 #
+# Extra compiler flags for the firmware builds (e.g. custom keys) go in
+# FIRMWARE_FLAGS:
+#   FIRMWARE_FLAGS="-DSWITCH1_KEYS='a' -DSWITCH2_KEYS=KEY_LEFT_CTRL,'c'" \
+#     scripts/build.sh firmware
+#
 # The first run downloads a pinned arduino-cli and CH55xDuino core into
 # .toolchain/ (git-ignored), so builds are reproducible and don't touch
 # any global Arduino install. Needs: bash, curl, tar, objcopy (binutils).
@@ -76,8 +81,9 @@ compile() {
 setup_toolchain
 case "${1:-}" in
   firmware)
-    compile "$ROOT/firmware/osu_macropad" osu_macropad
-    compile "$ROOT/firmware/osu_macropad" osu_macropad_rgb "-DENABLE_RGB_LEDS"
+    flags="${FIRMWARE_FLAGS:-}"
+    compile "$ROOT/firmware/osu_macropad" osu_macropad "$flags"
+    compile "$ROOT/firmware/osu_macropad" osu_macropad_rgb "${flags:+$flags }-DENABLE_RGB_LEDS"
     ;;
   tool)
     [ -n "${2:-}" ] || { echo "usage: $0 tool <sketch dir> [extra flags]" >&2; exit 1; }

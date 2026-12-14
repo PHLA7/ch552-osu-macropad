@@ -22,6 +22,11 @@
   pull-up, so an open switch reads HIGH and a switch that pulls the pin to
   GND reads LOW. Nothing is ever driven, so this is safe on any wiring.
 
+  Holding switch 1 (P3.2 on this pad) while plugging in starts the USB
+  bootloader instead (src/bootEntry/bootEntry.h), for re-flashing without
+  opening the pad. On a different pad where P3.2 is held LOW by something
+  else, change BOOT_ENTRY_PIN or remove the bootEntryCheck() call.
+
   cli board options: usb_settings=user148
 */
 
@@ -30,6 +35,7 @@
 #endif
 
 #include "src/userUsbHidKeyboard/USBHIDKeyboard.h"
+#include "src/bootEntry/bootEntry.h"
 
 #define NUM_CANDIDATES 10
 const uint8_t candidatePins[NUM_CANDIDATES] = {11, 14, 15, 16, 17,
@@ -45,6 +51,7 @@ void typePinLabel(uint8_t pin) {
 }
 
 void setup() {
+  bootEntryCheck();  // switch 1 held while plugging in -> USB bootloader
   USBInit();
   for (uint8_t i = 0; i < NUM_CANDIDATES; i++) {
     pinMode(candidatePins[i], INPUT_PULLUP);

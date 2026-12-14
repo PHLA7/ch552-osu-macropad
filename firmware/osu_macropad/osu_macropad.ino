@@ -8,8 +8,8 @@
 
   Wiring (determined empirically with a pin-discovery sketch, see
   tools/pin_discovery):
-    Switch 1 -> P3.2 (pin number 32) -> sends 'z'
-    Switch 2 -> P1.4 (pin number 14) -> sends 'x'
+    Switch 1 -> P3.2 (pin number 32) -> sends 'z' (SWITCH1_KEYS)
+    Switch 2 -> P1.4 (pin number 14) -> sends 'x' (SWITCH2_KEYS)
 
   Both switches are wired to pull their pin to GND when pressed, so we
   use the internal pull-up and treat LOW as "pressed".
@@ -28,10 +28,14 @@
       descriptor, so the pad no longer wakes a sleeping PC on keypress
       (that first press would otherwise be silently swallowed).
 
+  Programming mode without opening the pad (v1.2.0):
+    Holding switch 1 while plugging in starts the chip's USB bootloader
+    instead of this firmware, so a new version can be flashed without the
+    D+ resistor trick. See src/bootEntry/bootEntry.h.
+
   Optional RGB LED feature (v1.1.0), compile-time opt-in:
-    Built WITHOUT ENABLE_RGB_LEDS (the default), this firmware is
-    exactly v0.1.1: no LED code is compiled in and the key handling is
-    unchanged. Built WITH it, a two-button gesture menu sets a colour
+    Built WITHOUT ENABLE_RGB_LEDS (the default), no LED code is compiled
+    in and the key handling is the same as v0.1.1. Built WITH it, a two-button gesture menu sets a colour
     (solid, gradient or rainbow), a brightness and an effect, and saves
     them to DataFlash. See "LED settings menu" below and README.md. The
     LED pins and polarity are set in src/ledControl/ledControl.h.
@@ -47,6 +51,8 @@
 // Always included: it holds the optional in-source ENABLE_RGB_LEDS switch.
 // With the feature off it declares nothing and generates no code.
 #include "src/ledControl/ledControl.h"
+// After ledControl.h: uses its LED pins for the red "programming mode" blink.
+#include "src/bootEntry/bootEntry.h"  // hold switch 1 at plug-in: programming mode
 #ifdef ENABLE_RGB_LEDS
 // The LED driver is compiled into THIS translation unit, so one
 // ENABLE_RGB_LEDS flag controls both sides consistently. See "Why only
@@ -55,11 +61,15 @@
 #include "src/ledControl/ledControl.c"
 #endif
 
-#define SWITCH1_PIN 32  // P3.2 -> 'z'
-#define SWITCH2_PIN 14  // P1.4 -> 'x'
+#define SWITCH1_PIN 32  // P3.2
+#define SWITCH2_PIN 14  // P1.4
 
-#define SWITCH1_KEY 'z'
-#define SWITCH2_KEY 'x'
+// Keys each switch sends: compile-time defaults SWITCH1_KEYS / SWITCH2_KEYS
+// ('z' / 'x'; one key or a combo of up to 4, e.g.
+// -DSWITCH2_KEYS="KEY_LEFT_CTRL,'c'"), overridden by a key record the
+// flash script can store in DataFlash. See src/keyMap/keyMap.h and
+// "Custom keys" in README.md.
+#include "src/keyMap/keyMap.h"
 
 // Minimum time between accepted transitions on the SAME pin. Mechanical/
 // membrane switch bounce typically settles well under this.
@@ -317,8 +327,8 @@ void ledMenuUpdate(unsigned long now) {
     if (menuMode == MENU_NORMAL) {
       // Both keys are currently held down on the host, so release them
       // before going silent.
-      Keyboard_release(SWITCH1_KEY);
-      Keyboard_release(SWITCH2_KEY);
+      keyMapRelease(0);
+      keyMapRelease(1);
       menuMode = MENU_COLOR;
     } else if (menuMode == MENU_COLOR) {
       menuMode = MENU_BRIGHTNESS;
@@ -381,6 +391,8 @@ void ledMenuUpdate(unsigned long now) {
 #endif  // ENABLE_RGB_LEDS
 
 void setup() {
+  bootEntryCheck();  // switch 1 held while plugging in -> USB bootloader
+  keyMapLoad();      // compiled keys, or the stored key record if valid
   USBInit();
   pinMode(SWITCH1_PIN, INPUT_PULLUP);
   pinMode(SWITCH2_PIN, INPUT_PULLUP);
@@ -399,14 +411,14 @@ void loop() {
 #ifdef ENABLE_RGB_LEDS
     // LED builds: the menu sees every debounced edge first and decides
     // whether it reaches USB. In minimal builds this line doesn't exist
-    // and the block below always runs, exactly as in v0.1.1.
+    // and the block below always runs, the same as in v0.1.1.
     if (ledMenuSwitchEdge(1, now))
 #endif
     {
       if (s1) {
-        Keyboard_press(SWITCH1_KEY);
+        keyMapPress(0);
       } else {
-        Keyboard_release(SWITCH1_KEY);
+        keyMapRelease(0);
       }
     }
 #ifdef ENABLE_RGB_LEDS
@@ -424,9 +436,9 @@ void loop() {
 #endif
     {
       if (s2) {
-        Keyboard_press(SWITCH2_KEY);
+        keyMapPress(1);
       } else {
-        Keyboard_release(SWITCH2_KEY);
+        keyMapRelease(1);
       }
     }
 #ifdef ENABLE_RGB_LEDS

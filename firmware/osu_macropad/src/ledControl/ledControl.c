@@ -29,7 +29,7 @@
 
 #if (LED1_R_PIN < 0) && (LED1_G_PIN < 0) && (LED1_B_PIN < 0) &&                \
     (LED2_R_PIN < 0) && (LED2_G_PIN < 0) && (LED2_B_PIN < 0)
-#warning "ENABLE_RGB_LEDS is set but no LED pins are configured in src/ledControl/ledControl.h -- LEDs will stay dark until you fill them in (run tools/led_pin_discovery)"
+#warning "ENABLE_RGB_LEDS is set but no LED pins are configured in src/ledControl/ledControl.h -- LEDs will stay dark until you fill them in (run tools/led_finder)"
 #endif
 
 // clang-format off

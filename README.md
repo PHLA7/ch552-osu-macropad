@@ -24,8 +24,10 @@ breathing and flash-on-keypress).
 **→ Follow [INSTALLATION.md](INSTALLATION.md)** (video walkthrough
 included). In short: download the zip from the
 [latest release](https://github.com/PHLA7/ch552-osu-macropad/releases/latest),
-put the pad into programming mode with a resistor, and run the included
-flasher for Windows, macOS or Linux. No programmer or compiler needed.
+put the pad into programming mode, and run the included flasher for
+Windows, macOS or Linux. No programmer or compiler needed. The first
+install needs a resistor to enter programming mode; after that, **hold
+switch 1 while plugging in**.
 
 Changes between versions are in [CHANGELOG.md](CHANGELOG.md).
 
@@ -99,6 +101,49 @@ that flag, all verified with ch55xduino 0.0.26:
 - Arduino IDE users (no per-sketch compiler flags): uncomment
   `// #define ENABLE_RGB_LEDS` near the top of
   `firmware/osu_macropad/src/ledControl/ledControl.h` instead.
+
+### Custom keys
+
+Each switch sends one key or a combo of up to 4 keys (pressed in order,
+released in reverse; put modifiers first). There are two ways to set
+them, and a stored setting wins over the built-in one:
+
+1. **With the flasher, no compiling** (v1.2.0+): the flash script asks
+   for keys (e.g. `ctrl+z`) and stores them in the chip's DataFlash. It
+   can also change only the keys and leave the firmware alone, or remove
+   them again. Linux/macOS: `./flash.sh keep --keys a ctrl+c`,
+   `./flash.sh keep --default-keys`, `./flash.sh --help-keys`.
+2. **At compile time**: `SWITCH1_KEYS` / `SWITCH2_KEYS` set the keys built
+   into the firmware (default `'z'` and `'x'`), used whenever no valid
+   stored keys exist:
+
+   ```sh
+   FIRMWARE_FLAGS="-DSWITCH1_KEYS='a' -DSWITCH2_KEYS=KEY_LEFT_CTRL,'c'" \
+     scripts/build.sh firmware
+   ```
+
+   or edit the defaults in `src/keyMap/keyMap.h`. Letters go in single
+   quotes; lowercase sends the plain key, uppercase adds Shift. Special
+   keys use the names in `src/userUsbHidKeyboard/USBHIDKeyboard.h`
+   (`KEY_LEFT_CTRL`, `KEY_LEFT_SHIFT`, `KEY_ESC`, `KEY_RETURN`, `KEY_F1`
+   … `KEY_F24`, arrows, …). With plain arduino-cli, put them in the same
+   `compiler.cpp.extra_flags` property as `-DENABLE_RGB_LEDS`. Add
+   `-DIGNORE_STORED_KEYS` to always use the compiled keys, whatever is
+   stored on the chip.
+
+**Corruption safety:** the stored record (DataFlash bytes `0x10`–`0x1B`:
+magic `0x4B`, key counts, keys, check byte; layout in
+`src/keyMap/keyMap.h`) is only written by the flasher, never by the
+firmware, so unplugging or a power cut during play can't damage it. It
+is checked at every start-up and used only if every field and the check
+byte are valid; otherwise the compiled keys apply. The LED settings live
+in bytes 0–3 and the LED menu's save never touches the key record. The
+flasher keeps the LED settings when it writes keys, and reads the record
+back to verify it.
+
+A combo costs about 1 ms per extra key (one USB report each); a single
+key is as fast as before. The LED menu still uses switch 1 / switch 2
+whatever they send.
 
 ### Tests
 

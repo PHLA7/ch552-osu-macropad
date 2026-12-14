@@ -1,0 +1,43 @@
+--- a/src/flashing.rs
++++ b/src/flashing.rs
+@@ -252,8 +252,11 @@
+             address += ch.len() as u32;
+             bar.inc(ch.len() as _);
+         }
+-        // NOTE: require a write action of empty data for success flashing
+-        self.flash_chunk(address, &[], key)?;
++        // NOTE: no trailing empty code-flash program command here: that
++        // finishing step is for code flash only, and the CH552 bootloader
++        // (2.50) answers it with a mismatched reply after a data flash
++        // write. Every data chunk above is already acknowledged.
++        let _ = address;
+         bar.finish();
+ 
+         Ok(())
+@@ -367,10 +370,13 @@
+         let xored = raw.iter().enumerate().map(|(i, x)| x ^ key[i % 8]);
+         let padding = rand::random();
+         let cmd = Command::data_program(address, padding, xored.collect());
+-        // NOTE: EEPROM write might be slow. Use 5ms timeout.
++        // NOTE: EEPROM write might be slow. 5ms is too short for CH552
++        // (bootloader 2.50) writing a 56-byte chunk: the reply arrives late
++        // and the write aborts half-way (ch32-rs/wchisp#95). This is a read
++        // timeout, so a generous value costs nothing when the chip is fast.
+         let resp = self
+             .transport
+-            .transfer_with_wait(cmd, Duration::from_millis(5))?;
++            .transfer_with_wait(cmd, Duration::from_millis(200))?;
+         anyhow::ensure!(resp.is_ok(), "program data 0x{:08x} failed", address);
+         Ok(())
+     }
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -12,7 +12,7 @@
+ };
+ 
+ #[derive(Parser)]
+-#[command(author, version, about, long_about = None)]
++#[command(author, version = concat!(env!("CARGO_PKG_VERSION"), "+ch552-eeprom-fix"), about, long_about = None)]
+ #[clap(group(clap::ArgGroup::new("transport").args(&["usb", "serial"])))]
+ struct Cli {
+     /// Turn debugging information on
