@@ -21,6 +21,7 @@ static inline void digitalWrite(uint8_t pin, uint8_t v) {
   uint8_t *port = (pin / 10 == 1) ? &P1 : &P3; uint8_t m = 1u << (pin % 10);
   if (v) *port |= m; else *port &= ~m;
 }
+static inline void delay(unsigned long ms) { (void)ms; }
 static inline void pinMode(uint8_t pin, uint8_t mode) { (void)pin; (void)mode; }
 uint8_t eeprom_read_byte(uint8_t addr);
 void eeprom_write_byte(uint8_t addr, uint8_t val);

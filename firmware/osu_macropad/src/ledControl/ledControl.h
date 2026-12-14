@@ -5,8 +5,7 @@
   LED driver for the macropad's two simple (non-addressable) RGB LEDs.
 
   Optional feature (v1.0.0, extended in v1.1.0). It is compiled in only when
-  ENABLE_RGB_LEDS is defined. Without it this header adds no code, and the
-  minimal firmware builds to exactly the same image as v0.1.1.
+  ENABLE_RGB_LEDS is defined. Without it this header adds no code at all.
 
   How to enable it (pick ONE):
     - arduino-cli (preferred):
@@ -34,7 +33,7 @@
 // #define ENABLE_RGB_LEDS
 
 /* ======================================================================
-   HARDWARE CONFIG: fill in after running tools/led_pin_discovery
+   HARDWARE CONFIG: fill in after running tools/led_finder
    ======================================================================
    Pin numbers use ch55xduino's scheme (port digit then bit digit), e.g.
    P1.5 -> 15, P3.4 -> 34. P1.1 (SOP-16 pin 9) is pin 11. Pins used on
@@ -45,13 +44,11 @@
    LED2_* at -1 (gradients and the rainbow offset then show LED1's half).
    Pins must be on P1 or P3: the driver writes the port latches directly.
 
-   Results on the real board (tools/led_pin_discovery, then
-   tools/led2_red_hunt):
+   Results on the real board (found with the LED pin tools):
      P17 -> LED1 red      P30 -> LED1 blue     P31 -> LED1 green
      P11 -> LED2 red      P33 -> LED2 green    P34 -> LED2 blue
-   P11 (P1.1, SOP-16 pin 9) is not in the candidate list above: the
-   first discovery pass skipped it, which is why LED2's red looked
-   missing.
+   P11 (P1.1, SOP-16 pin 9) was missed by the first discovery pass,
+   which is why LED2's red once looked missing.
 */
 #define LED1_R_PIN 17
 #define LED1_G_PIN 31
@@ -75,10 +72,10 @@
 
 /* Polarity: which pin level turns a colour ON.
      1 = active-HIGH: driving the pin HIGH lights the LED (common-cathode
-         LEDs, cathode to GND). In led_pin_discovery this shows up as the
+         LEDs, cathode to GND). In tools/led_finder this shows up as the
          LONG STEADY glow.
      0 = active-LOW: driving the pin LOW lights the LED (common-anode LEDs,
-         anode to VCC). In led_pin_discovery this shows up as the THREE
+         anode to VCC). In tools/led_finder this shows up as the THREE
          QUICK BLINKS.
 
    Confirmed on the real board: all 5 found channels lit on the

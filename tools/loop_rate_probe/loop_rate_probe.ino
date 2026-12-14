@@ -44,10 +44,6 @@ static void probeType(unsigned long v) {
   while (n != 0) {
     Keyboard_write(digits[--n]);
   }
-  // Space first: editors with word completion pop up a suggestion after
-  // a few identical lines, and Enter would accept it instead of breaking
-  // the line. A space closes the popup.
-  Keyboard_write(' ');
   Keyboard_write('\n');
 }
 

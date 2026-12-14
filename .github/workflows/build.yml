@@ -1,9 +1,10 @@
 name: build
 
-# Every push / pull request: run the host simulation tests and build both
-# firmware variants plus the hardware tools (downloadable as a workflow
-# artifact). Pushing a tag like v1.2.3 additionally publishes a GitHub
-# Release with the flashing zip.
+# Every push / pull request: run the host simulation tests, build both
+# firmware variants plus the hardware tools, build the patched wchisp
+# flasher for every platform and package the flashing zip (all downloadable
+# as workflow artifacts). Pushing a tag like v1.2.3 additionally publishes
+# a GitHub Release with that zip.
 
 on:
   push:
@@ -16,6 +17,62 @@ permissions:
   contents: read
 
 jobs:
+  wchisp:
+    # wchisp v0.3.0 + flasher/wchisp-ch552-eeprom.patch, one native runner
+    # per platform. Linux builds inside Ubuntu 22.04 so the binary runs on
+    # glibc 2.35+ distros, not only on the newest ones.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { plat: linux-x64,     os: ubuntu-24.04,     container: "ubuntu:22.04" }
+          - { plat: linux-aarch64, os: ubuntu-24.04-arm, container: "ubuntu:22.04" }
+          - { plat: macos-arm64,   os: macos-latest }
+          - { plat: macos-x64,     os: macos-latest, target: x86_64-apple-darwin }
+          - { plat: windows-x64,   os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Linux build dependencies
+        if: matrix.container
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl \
+            build-essential pkg-config libudev-dev patch git
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@v7
+
+      - name: Rust target
+        if: matrix.target
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Build wchisp
+        run: scripts/build-wchisp.sh ${{ matrix.plat }} ${{ matrix.target }}
+
+      - name: Check the binary
+        run: |
+          exe=dist/wchisp/${{ matrix.plat }}/wchisp
+          [ -f "$exe" ] || exe="$exe.exe"
+          case "${{ matrix.plat }}" in
+            macos-*)
+              otool -L "$exe"
+              # Must not depend on a Homebrew libusb users won't have.
+              ! otool -L "$exe" | grep -q -e /opt/homebrew -e /usr/local ;;
+            linux-*) ldd "$exe" ;;
+          esac
+          # Cross builds (macos-x64 on an ARM runner) still run via Rosetta.
+          "$exe" --version | grep -q +ch552-eeprom-fix
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wchisp-${{ matrix.plat }}
+          path: dist/wchisp/${{ matrix.plat }}/
+
   build:
     runs-on: ubuntu-24.04
     steps:
@@ -52,26 +109,59 @@ jobs:
           name: binaries-${{ github.sha }}
           path: dist/*.bin
 
+  package:
+    needs: [build, wchisp]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wchisp-*
+          path: dist/wchisp
+
+      - name: Lay out wchisp binaries
+        run: |
+          # download-artifact puts each one in dist/wchisp/wchisp-<plat>/
+          cd dist/wchisp
+          for d in wchisp-*; do mv "$d" "${d#wchisp-}"; done
+          chmod +x */wchisp*
+          ls -R
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: binaries-${{ github.sha }}
+          path: dist
+
+      - name: Package
+        run: |
+          version="${GITHUB_REF_NAME}"
+          case "$version" in v[0-9]*) ;; *) version="dev-${GITHUB_SHA::7}" ;; esac
+          scripts/package.sh "$version"
+          cd dist && sha256sum *.zip *.bin > SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ github.sha }}
+          path: |
+            dist/*.zip
+            dist/*.bin
+            dist/wchisp-*-source.tar.gz
+            dist/SHA256SUMS.txt
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: package
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
 
-      - name: Cache toolchain
-        uses: actions/cache@v6
+      - uses: actions/download-artifact@v8
         with:
-          path: .toolchain
-          key: toolchain-${{ hashFiles('scripts/build.sh', 'scripts/package.sh') }}
-
-      - name: Build and package
-        run: |
-          scripts/build.sh firmware
-          scripts/package.sh "$GITHUB_REF_NAME"
-          cd dist && sha256sum *.zip *.bin > SHA256SUMS.txt
+          name: release-${{ github.sha }}
+          path: dist
 
       - name: Release notes from CHANGELOG.md
         run: |
@@ -85,8 +175,9 @@ jobs:
           ### Install
           Download **ch552-osu-macropad-$GITHUB_REF_NAME.zip** below and follow
           [INSTALLATION.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/INSTALLATION.md).
-          The zip bundles [wchisp](https://github.com/ch32-rs/wchisp) (GPL-2.0);
-          its source is attached as \`wchisp-*-source.tar.gz\`.
+          The zip bundles [wchisp](https://github.com/ch32-rs/wchisp) (GPL-2.0),
+          built with a small CH552 fix (\`flasher/wchisp-ch552-eeprom.patch\`);
+          the upstream source is attached as \`wchisp-*-source.tar.gz\`.
           EOF
           cat notes.md
 
@@ -100,4 +191,5 @@ jobs:
             dist/ch552-osu-macropad-*.zip \
             dist/osu_macropad.bin dist/osu_macropad_rgb.bin \
             dist/wchisp-*-source.tar.gz \
+            flasher/wchisp-ch552-eeprom.patch \
             dist/SHA256SUMS.txt

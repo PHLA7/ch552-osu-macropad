@@ -9,9 +9,10 @@ This guide puts the ch552-osu-macropad firmware on your pad. You need:
   a short piece of wire, to put the chip into programming mode,
 - a small screwdriver or pry tool to open the pad.
 
-No programmer or soldering is needed. The chip has a USB bootloader in
-ROM, so you can't brick it: if anything goes wrong, enter programming
-mode again and re-flash.
+No programmer or soldering is needed, and you only need the resistor
+once: after that, holding switch 1 while plugging in does the same job.
+The chip has a USB bootloader in ROM, so you can't brick it: if anything
+goes wrong, enter programming mode again and re-flash.
 
 > [!WARNING]
 > Flashing replaces the pad's original firmware, and there is **no way
@@ -59,11 +60,7 @@ flashing the other one.
 > please [open an issue](https://github.com/PHLA7/ch552-osu-macropad/issues)
 > saying whether it worked, even if it did.
 
-1. Install the **Microsoft Visual C++ Redistributable (x64)** from
-   [Microsoft](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)
-   if you don't have it already (most PCs with games installed do).
-   Without it, wchisp fails with a "VCRUNTIME140.dll was not found" error.
-2. Install a USB driver for the chip's bootloader with
+1. Install a USB driver for the chip's bootloader with
    [Zadig](https://zadig.akeo.ie/). It is only needed once:
    1. Put the pad into programming mode ([step 3](#3-enter-programming-mode)).
    2. Open Zadig, tick **Options → List All Devices**, and select the
@@ -95,9 +92,17 @@ chip without root. Say yes and enter your password.
 
 ## 3. Enter programming mode
 
-The chip starts its bootloader instead of the firmware if its **D+ USB
-line is pulled up while it powers on**. This pad has no BOOT button, so
-you do it by hand:
+**Already running this firmware, v1.2.0 or newer?** Skip the resistor:
+unplug the pad, **hold switch 1 (the `z` key) and plug it in**, then let
+go after a second. It starts in programming mode (the RGB build blinks
+both LEDs red twice first). The same works while
+any of the [hardware tools](README.md#hardware-tools) from v1.2.0 on is
+installed.
+
+**First install** (stock firmware, or a version before v1.2.0): the chip
+starts its bootloader instead of the firmware if its **D+ USB line is
+pulled up while it powers on**. This pad has no BOOT button, so you do
+it by hand:
 
 1. Unplug the pad and open its case so you can see the CH552G chip (a
    16-pin chip; pin 1 is marked by a dot).
@@ -125,7 +130,9 @@ Start the flasher for your system:
 - **macOS:** double-click `flash-macos.command`
 - **Linux:** open a terminal in the extracted folder and run `./flash.sh`
 
-It asks which firmware you want (`1` keys only, `2` keys + LEDs), then
+It asks which firmware you want (`1` keys only, `2` keys + LEDs, `3`
+keep the installed one) and whether to change the keys (just press Enter
+to keep `z` / `x`, see [Changing the keys](#changing-the-keys)), then
 waits for the pad. Now [enter programming mode](#3-enter-programming-mode).
 The flasher notices the pad by itself, writes the firmware, verifies it,
 and prints **Done!**
@@ -133,6 +140,15 @@ and prints **Done!**
 Unplug the pad and plug it back in normally. It now types `z` with
 switch 1 and `x` with switch 2. Check it in a text editor, then in osu!
 set your keys to `z` / `x` if they aren't already.
+
+## Changing the keys
+
+From v1.2.0 the flasher can change which keys the switches send, with no
+compiling: run it, choose `3` (keep the installed firmware) or flash a
+firmware, then `c` for custom keys, and type them, e.g. `a`, `ctrl+z`,
+`shift+tab`, `f13` or `space` (up to 4 keys per switch joined with `+`).
+`d` goes back to `z` / `x`. The keys are stored on the chip, so they stay
+when you later update the firmware, and your LED settings are kept.
 
 ## Troubleshooting
 
