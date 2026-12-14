@@ -20,15 +20,7 @@ goes wrong, enter programming mode again and re-flash.
 
 ## Video walkthrough
 
-<!--
-  VIDEO: replace VIDEO_ID (twice) with the YouTube video ID, i.e. the
-  part after "watch?v=" in the video's URL, then delete the
-  "coming soon" line below and this comment's start and end markers.
-
-[![Installation video](https://img.youtube.com/vi/VIDEO_ID/maxresdefault.jpg)](https://www.youtube.com/watch?v=VIDEO_ID)
--->
-
-*Video coming soon.*
+[![Installation video](https://img.youtube.com/vi/mJz7TvWk2uE/maxresdefault.jpg)](https://youtu.be/mJz7TvWk2uE)
 
 ## 1. Download
 
